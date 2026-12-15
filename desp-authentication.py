@@ -1,4 +1,5 @@
 import json
+import os
 from getpass import getpass
 from pathlib import Path
 from typing import Annotated, Optional
@@ -106,7 +107,16 @@ with requests.Session() as s:
     # offline_token = response.json()['refresh_token']
 
     if config.outpath != "stdout":
-        with open(config.outpath, "w") as file:
+        # Create the file with owner-only permissions (0600) instead of relying on
+        # the umask defaults. fchmod also tightens permissions on a pre-existing file,
+        # since os.open's mode only applies when the file is newly created.
+        # On Windows, POSIX permission bits don't apply (access is governed by ACLs,
+        # and the user's home directory is private by default), and os.fchmod is
+        # unavailable before Python 3.13, so the chmod step is skipped there.
+        fd = os.open(config.outpath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if os.name != "nt":  # non windows
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as file:
             dico = {"user_key": token}
             json.dump(dico, file)
             print(f"Token successfully written to {config.outpath}")
